@@ -30,6 +30,7 @@
 
 
 #define DEFAULT_TITLE _("Session Menu")
+#define DEFAULT_CUSTOM_LABEL _("Custom Command")
 #define DEFAULT_TIMEOUT (30)
 
 
@@ -90,6 +91,8 @@ enum
   PROP_APPEARANCE,
   PROP_BUTTON_TITLE,
   PROP_CUSTOM_TITLE,
+  PROP_CUSTOM_LABEL,
+  PROP_CUSTOM_COMMAND,
   PROP_ASK_CONFIRMATION
 };
 
@@ -109,6 +112,8 @@ struct _ActionsPlugin
   AppearanceType type;
   ButtonTitleType button_title;
   gchar *custom_title;
+  gchar *custom_label;
+  gchar *custom_command;
   GPtrArray *items;
   GtkWidget *menu;
   guint ask_confirmation : 1;
@@ -130,7 +135,8 @@ typedef enum
   ACTION_TYPE_HYBRID_SLEEP = 1 << 7,
   ACTION_TYPE_SUSPEND = 1 << 8,
   ACTION_TYPE_RESTART = 1 << 9,
-  ACTION_TYPE_SHUTDOWN = 1 << 10
+  ACTION_TYPE_SHUTDOWN = 1 << 10,
+  ACTION_TYPE_CUSTOM = 1 << 11
 } ActionType;
 
 typedef struct
@@ -211,6 +217,13 @@ static ActionEntry action_entries[] = {
     N_ ("Suspending computer in %d seconds."),
     "xfsm-suspend",
     "system-suspend" },
+  { ACTION_TYPE_CUSTOM,
+    "custom-command",
+    N_("Custom Command"),
+    N_("_Custom Command"),
+    NULL, NULL,
+    "system-run",
+    "application-x-executable" },
   { ACTION_TYPE_RESTART,
     "restart",
     N_ ("Restart"),
@@ -288,6 +301,20 @@ actions_plugin_class_init (ActionsPluginClass *klass)
                                    g_param_spec_string ("custom-title",
                                                         NULL, NULL,
                                                         DEFAULT_TITLE,
+                                                        G_PARAM_READWRITE));
+
+  g_object_class_install_property (gobject_class,
+                                   PROP_CUSTOM_LABEL,
+                                   g_param_spec_string ("custom-label",
+                                                        NULL, NULL,
+                                                        DEFAULT_CUSTOM_LABEL,
+                                                        G_PARAM_READWRITE));
+
+  g_object_class_install_property (gobject_class,
+                                   PROP_CUSTOM_COMMAND,
+                                   g_param_spec_string ("custom-command",
+                                                        NULL, NULL,
+                                                        "",
                                                         G_PARAM_READWRITE));
 
   g_object_class_install_property (gobject_class,
@@ -400,6 +427,14 @@ actions_plugin_get_property (GObject *object,
       g_value_set_string (value, plugin->custom_title == NULL ? DEFAULT_TITLE : plugin->custom_title);
       break;
 
+    case PROP_CUSTOM_LABEL:
+      g_value_set_string (value, plugin->custom_label == NULL ? DEFAULT_CUSTOM_LABEL : plugin->custom_label);
+      break;
+
+    case PROP_CUSTOM_COMMAND:
+      g_value_set_string (value, plugin->custom_command == NULL ? "" : plugin->custom_command);
+      break;
+
     case PROP_ASK_CONFIRMATION:
       g_value_set_boolean (value, plugin->ask_confirmation);
       break;
@@ -447,6 +482,18 @@ actions_plugin_set_property (GObject *object,
       actions_plugin_pack (plugin);
       break;
 
+    case PROP_CUSTOM_LABEL:
+      g_free (plugin->custom_label);
+      plugin->custom_label = g_value_dup_string (value);
+      actions_plugin_pack (plugin);
+      break;
+
+    case PROP_CUSTOM_COMMAND:
+      g_free (plugin->custom_command);
+      plugin->custom_command = g_value_dup_string (value);
+      actions_plugin_pack (plugin);
+      break;
+
     case PROP_ASK_CONFIRMATION:
       plugin->ask_confirmation = g_value_get_boolean (value);
       break;
@@ -468,6 +515,8 @@ actions_plugin_construct (XfcePanelPlugin *panel_plugin)
     { "appearance", G_TYPE_UINT },
     { "button-title", G_TYPE_UINT },
     { "custom-title", G_TYPE_STRING },
+    { "custom-label", G_TYPE_STRING },
+    { "custom-command", G_TYPE_STRING },
     { "ask-confirmation", G_TYPE_BOOLEAN },
     { NULL }
   };
@@ -498,6 +547,10 @@ actions_plugin_free_data (XfcePanelPlugin *panel_plugin)
 
   if (plugin->items != NULL)
     g_ptr_array_unref (plugin->items);
+
+  g_free (plugin->custom_title);
+  g_free (plugin->custom_label);
+  g_free (plugin->custom_command);
 
   if (plugin->menu != NULL)
     gtk_widget_destroy (plugin->menu);
@@ -646,6 +699,19 @@ actions_plugin_lookup_entry (const gchar *name)
 
 
 
+static const gchar *
+actions_plugin_action_label (ActionsPlugin *plugin,
+                             ActionEntry *entry)
+{
+  if (entry->type == ACTION_TYPE_CUSTOM
+      && !xfce_str_is_empty (plugin->custom_label))
+    return plugin->custom_label;
+
+  return _(entry->display_name);
+}
+
+
+
 static void
 actions_plugin_combo_title_changed_cb (GtkWidget *widget,
                                        gpointer user_data)
@@ -676,6 +742,7 @@ actions_plugin_configure_plugin (XfcePanelPlugin *panel_plugin)
   gboolean found;
   GtkTreeIter iter;
   gchar *sep_str;
+  gchar *display_name_markup;
   const gchar *display_name;
 
   panel_return_if_fail (ACTIONS_IS_PLUGIN (plugin));
@@ -703,6 +770,16 @@ actions_plugin_configure_plugin (XfcePanelPlugin *panel_plugin)
 
   object = gtk_builder_get_object (builder, "entry-cust-title");
   g_object_bind_property (G_OBJECT (plugin), "custom-title",
+                          G_OBJECT (object), "text",
+                          G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL);
+
+  object = gtk_builder_get_object (builder, "entry-custom-label");
+  g_object_bind_property (G_OBJECT (plugin), "custom-label",
+                          G_OBJECT (object), "text",
+                          G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL);
+
+  object = gtk_builder_get_object (builder, "entry-custom-command");
+  g_object_bind_property (G_OBJECT (plugin), "custom-command",
                           G_OBJECT (object), "text",
                           G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL);
 
@@ -740,17 +817,25 @@ actions_plugin_configure_plugin (XfcePanelPlugin *panel_plugin)
         continue;
 
       if (entry->type == ACTION_TYPE_SEPARATOR)
-        display_name = sep_str;
+        {
+          display_name = sep_str;
+          display_name_markup = NULL;
+        }
       else
-        display_name = _(entry->display_name);
+        {
+          display_name = actions_plugin_action_label (plugin, entry);
+          display_name_markup = g_markup_escape_text (display_name, -1);
+        }
 
       /* insert in the model */
       gtk_list_store_insert_with_values (GTK_LIST_STORE (store), NULL, i,
                                          COLUMN_VISIBLE, *name == '+',
-                                         COLUMN_DISPLAY_NAME, display_name,
+                                         COLUMN_DISPLAY_NAME, display_name_markup == NULL
+                                           ? display_name : display_name_markup,
                                          COLUMN_NAME, entry->name,
                                          COLUMN_TYPE, entry->type,
                                          -1);
+      g_free (display_name_markup);
     }
 
   g_free (sep_str);
@@ -777,7 +862,7 @@ actions_plugin_configure_plugin (XfcePanelPlugin *panel_plugin)
           gtk_list_store_append (GTK_LIST_STORE (store), &iter);
           gtk_list_store_set (GTK_LIST_STORE (store), &iter,
                               COLUMN_VISIBLE, FALSE,
-                              COLUMN_DISPLAY_NAME, _(entry->display_name),
+                              COLUMN_DISPLAY_NAME, actions_plugin_action_label (plugin, entry),
                               COLUMN_TYPE, entry->type,
                               COLUMN_NAME, entry->name,
                               -1);
@@ -1018,6 +1103,9 @@ actions_plugin_actions_allowed (ActionsPlugin *plugin)
     }
   g_free (path);
 
+  if (!xfce_str_is_empty (plugin->custom_command))
+    PANEL_SET_FLAG (allow_mask, ACTION_TYPE_CUSTOM);
+
   if (G_LIKELY (plugin->proxy != NULL))
     {
       PANEL_SET_FLAG (allow_mask, ACTION_TYPE_LOGOUT | ACTION_TYPE_LOGOUT_DIALOG | ACTION_TYPE_SWITCH_USER);
@@ -1150,6 +1238,18 @@ actions_plugin_action_activate (GtkWidget *widget,
       succeed = g_spawn_command_line_async (plugin->lock_session_cmd, &error);
       break;
 
+    case ACTION_TYPE_CUSTOM:
+      if (xfce_str_is_empty (plugin->custom_command))
+        {
+          g_set_error (&error, G_SPAWN_ERROR, G_SPAWN_ERROR_FAILED,
+                       _("No custom command has been configured"));
+        }
+      else
+        {
+          succeed = g_spawn_command_line_async (plugin->custom_command, &error);
+        }
+      break;
+
     default:
       panel_assert_not_reached ();
       return;
@@ -1191,7 +1291,7 @@ actions_plugin_action_button (ActionsPlugin *plugin,
       widget = xfce_panel_create_button ();
       gtk_button_set_relief (GTK_BUTTON (widget), GTK_RELIEF_NONE);
       g_object_set_qdata (G_OBJECT (widget), action_quark, entry);
-      gtk_widget_set_tooltip_text (widget, _(entry->display_name));
+      gtk_widget_set_tooltip_text (widget, actions_plugin_action_label (plugin, entry));
       g_signal_connect (G_OBJECT (widget), "clicked",
                         G_CALLBACK (actions_plugin_action_activate), plugin);
 
@@ -1231,7 +1331,10 @@ actions_plugin_action_menu_item (ActionsPlugin *plugin,
   if (entry->type == ACTION_TYPE_SEPARATOR)
     return gtk_separator_menu_item_new ();
 
-  mi = panel_image_menu_item_new_with_mnemonic (_(entry->mnemonic));
+  if (entry->type == ACTION_TYPE_CUSTOM)
+    mi = panel_image_menu_item_new_with_mnemonic (actions_plugin_action_label (plugin, entry));
+  else
+    mi = panel_image_menu_item_new_with_mnemonic (_(entry->mnemonic));
   g_object_set_qdata (G_OBJECT (mi), action_quark, entry);
   g_signal_connect (G_OBJECT (mi), "activate",
                     G_CALLBACK (actions_plugin_action_activate), plugin);
