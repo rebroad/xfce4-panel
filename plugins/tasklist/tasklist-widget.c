@@ -1213,6 +1213,7 @@ xfce_tasklist_size_allocate (GtkWidget *widget,
   gint area_x, area_width;
   gint arrow_position;
   GtkRequisition child_req;
+  gboolean sort_names = FALSE;
 
   panel_return_if_fail (gtk_widget_get_visible (tasklist->arrow_button));
 
@@ -1234,6 +1235,25 @@ xfce_tasklist_size_allocate (GtkWidget *widget,
   w = x = y = rows = cols = 0;
 
   xfce_tasklist_size_layout (tasklist, &area, &rows, &cols, &arrow_position);
+
+  for (li = tasklist->windows; li != NULL; li = li->next)
+    {
+      child = li->data;
+      if (gtk_widget_get_visible (child->button)
+          && child->name_update_pending
+          && (child->type == CHILD_TYPE_WINDOW || child->type == CHILD_TYPE_GROUP))
+        {
+          xfce_tasklist_button_name_changed (NULL, child);
+          sort_names |= tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_TITLE
+                        || tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_GROUP_TITLE;
+        }
+    }
+
+  if (sort_names)
+    {
+      xfce_tasklist_sort (tasklist, FALSE);
+      xfce_tasklist_size_layout (tasklist, &area, &rows, &cols, &arrow_position);
+    }
 
   /* allocate the arrow button for the overflow menu */
   child_alloc.width = ARROW_BUTTON_SIZE;
@@ -1274,10 +1294,6 @@ xfce_tasklist_size_allocate (GtkWidget *widget,
       /* skip hidden buttons */
       if (!gtk_widget_get_visible (child->button))
         continue;
-
-      if (child->name_update_pending
-          && (child->type == CHILD_TYPE_WINDOW || child->type == CHILD_TYPE_GROUP))
-        xfce_tasklist_button_name_changed (NULL, child);
 
       if (G_LIKELY (child->type == CHILD_TYPE_WINDOW || child->type == CHILD_TYPE_GROUP))
         {
@@ -1651,6 +1667,10 @@ xfce_tasklist_arrow_button_toggled (GtkWidget *button,
 
   if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (button)))
     {
+      if (tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_TITLE
+          || tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_GROUP_TITLE)
+        xfce_tasklist_sort (tasklist, FALSE);
+
       menu = gtk_menu_new ();
       g_signal_connect (G_OBJECT (menu), "deactivate",
                         G_CALLBACK (xfce_tasklist_arrow_button_menu_destroy), tasklist);
@@ -2968,7 +2988,9 @@ xfce_tasklist_button_name_changed (XfwWindow *window,
 
   /* if window is null, we have not inserted the button the in
    * tasklist, so no need to sort, because we insert with sorting */
-  if (window != NULL)
+  if (window != NULL
+      && (child->tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_TITLE
+          || child->tasklist->sort_order == XFCE_TASKLIST_SORT_ORDER_GROUP_TITLE))
     xfce_tasklist_sort (child->tasklist, FALSE);
 }
 
@@ -4018,6 +4040,7 @@ xfce_tasklist_group_button_menu (XfceTasklistChild *group_child,
   panel_return_val_if_fail (XFCE_IS_TASKLIST (group_child->tasklist), NULL);
   panel_return_val_if_fail (XFW_IS_APPLICATION (group_child->app), NULL);
 
+  xfce_tasklist_group_button_sort (group_child);
   menu = gtk_menu_new ();
 
   for (li = group_child->windows; li != NULL; li = li->next)
@@ -4668,8 +4691,6 @@ xfce_tasklist_group_button_add_window (XfceTasklistChild *group_child,
                             G_CALLBACK (xfce_tasklist_group_button_child_visible_changed), group_child);
   g_signal_connect_swapped (G_OBJECT (window_child->button), "destroy",
                             G_CALLBACK (xfce_tasklist_group_button_child_destroyed), group_child);
-  g_signal_connect_swapped (G_OBJECT (window_child->window), "name-changed",
-                            G_CALLBACK (xfce_tasklist_group_button_sort), group_child);
   g_signal_connect_swapped (G_OBJECT (window_child->window), "workspace-changed",
                             G_CALLBACK (xfce_tasklist_group_button_sort), group_child);
 
