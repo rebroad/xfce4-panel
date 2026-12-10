@@ -431,6 +431,9 @@ xfce_tasklist_button_compare (gconstpointer child_a,
 static GtkWidget *
 xfce_tasklist_button_proxy_menu_item (XfceTasklistChild *child,
                                       gboolean allow_wireframe);
+static void
+xfce_tasklist_button_name_changed (XfwWindow *window,
+                                   XfceTasklistChild *child);
 static gboolean
 xfce_tasklist_button_activate (XfceTasklistChild *child,
                                guint32 timestamp);
@@ -1652,6 +1655,7 @@ xfce_tasklist_arrow_button_toggled (GtkWidget *button,
           if (child->type != CHILD_TYPE_OVERFLOW_MENU)
             continue;
 
+          xfce_tasklist_button_name_changed (NULL, child);
           mi = xfce_tasklist_button_proxy_menu_item (child, TRUE);
           gtk_menu_shell_append (GTK_MENU_SHELL (menu), mi);
           gtk_widget_show (mi);
@@ -2872,10 +2876,36 @@ xfce_tasklist_button_name_changed (XfwWindow *window,
   const gchar *name;
   gchar *label = NULL;
   GtkStyleContext *ctx;
+  GtkWidget *attach_widget = NULL;
+  GList *menus, *li;
+  gboolean menu_mapped = FALSE;
 
   panel_return_if_fail (window == NULL || child->window == window);
   panel_return_if_fail (XFW_IS_WINDOW (child->window));
   panel_return_if_fail (XFCE_IS_TASKLIST (child->tasklist));
+
+  if (window != NULL && child->type == CHILD_TYPE_OVERFLOW_MENU)
+    attach_widget = child->tasklist->arrow_button;
+  else if (window != NULL && child->type == CHILD_TYPE_GROUP_MENU)
+    {
+      XfceTasklistChild *group_child = g_hash_table_lookup (child->tasklist->apps, child->app);
+      if (group_child != NULL)
+        attach_widget = group_child->button;
+    }
+
+  if (attach_widget != NULL)
+    {
+      menus = gtk_menu_get_for_attach_widget (attach_widget);
+      for (li = menus; li != NULL; li = li->next)
+        if (gtk_widget_get_mapped (GTK_WIDGET (li->data)))
+          {
+            menu_mapped = TRUE;
+            break;
+          }
+
+      if (!menu_mapped)
+        return;
+    }
 
   name = xfw_window_get_name (child->window);
   gtk_widget_set_tooltip_text (GTK_WIDGET (child->button), name);
@@ -3966,6 +3996,7 @@ xfce_tasklist_group_button_menu (XfceTasklistChild *group_child,
       if (gtk_widget_get_visible (child->button)
           && child->type == CHILD_TYPE_GROUP_MENU)
         {
+          xfce_tasklist_button_name_changed (NULL, child);
           mi = xfce_tasklist_button_proxy_menu_item (child, !action_menu_entries);
           gtk_menu_shell_append (GTK_MENU_SHELL (menu), mi);
           gtk_widget_show (mi);
