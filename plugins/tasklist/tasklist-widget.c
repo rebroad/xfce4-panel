@@ -290,6 +290,9 @@ typedef struct _XfceTasklistChild
    * simply increased for each new button */
   guint unique_id;
 
+  /* whether the label needs refreshing after becoming visible again */
+  guint name_update_pending : 1;
+
   /* last time this window was focused */
   gint64 last_focused;
 
@@ -1271,6 +1274,10 @@ xfce_tasklist_size_allocate (GtkWidget *widget,
       /* skip hidden buttons */
       if (!gtk_widget_get_visible (child->button))
         continue;
+
+      if (child->name_update_pending
+          && (child->type == CHILD_TYPE_WINDOW || child->type == CHILD_TYPE_GROUP))
+        xfce_tasklist_button_name_changed (NULL, child);
 
       if (G_LIKELY (child->type == CHILD_TYPE_WINDOW || child->type == CHILD_TYPE_GROUP))
         {
@@ -2923,8 +2930,13 @@ xfce_tasklist_button_name_changed (XfwWindow *window,
           }
 
       if (!menu_mapped)
-        return;
+        {
+          child->name_update_pending = TRUE;
+          return;
+        }
     }
+
+  child->name_update_pending = FALSE;
 
   name = xfw_window_get_name (child->window);
   gtk_widget_set_tooltip_text (GTK_WIDGET (child->button), name);
