@@ -2915,6 +2915,21 @@ xfce_tasklist_button_icon_changed (XfwWindow *window,
 
 
 
+static gboolean
+xfce_tasklist_attached_menu_is_mapped (GtkWidget *attach_widget)
+{
+  GList *menus, *li;
+
+  menus = gtk_menu_get_for_attach_widget (attach_widget);
+  for (li = menus; li != NULL; li = li->next)
+    if (gtk_widget_get_mapped (GTK_WIDGET (li->data)))
+      return TRUE;
+
+  return FALSE;
+}
+
+
+
 static void
 xfce_tasklist_button_name_changed (XfwWindow *window,
                                    XfceTasklistChild *child)
@@ -2923,8 +2938,6 @@ xfce_tasklist_button_name_changed (XfwWindow *window,
   gchar *label = NULL;
   GtkStyleContext *ctx;
   GtkWidget *attach_widget = NULL;
-  GList *menus, *li;
-  gboolean menu_mapped = FALSE;
 
   panel_return_if_fail (window == NULL || child->window == window);
   panel_return_if_fail (XFW_IS_WINDOW (child->window));
@@ -2941,15 +2954,7 @@ xfce_tasklist_button_name_changed (XfwWindow *window,
 
   if (attach_widget != NULL)
     {
-      menus = gtk_menu_get_for_attach_widget (attach_widget);
-      for (li = menus; li != NULL; li = li->next)
-        if (gtk_widget_get_mapped (GTK_WIDGET (li->data)))
-          {
-            menu_mapped = TRUE;
-            break;
-          }
-
-      if (!menu_mapped)
+      if (!xfce_tasklist_attached_menu_is_mapped (attach_widget))
         {
           child->name_update_pending = TRUE;
           return;
@@ -4675,6 +4680,19 @@ xfce_tasklist_group_button_sort (XfceTasklistChild *group_child)
 
 
 static void
+xfce_tasklist_group_button_sort_if_menu_open (XfceTasklistChild *group_child,
+                                              XfwWindow *window)
+{
+  panel_return_if_fail (group_child->type == CHILD_TYPE_GROUP);
+  panel_return_if_fail (XFW_IS_WINDOW (window));
+
+  if (xfce_tasklist_attached_menu_is_mapped (group_child->button))
+    xfce_tasklist_group_button_sort (group_child);
+}
+
+
+
+static void
 xfce_tasklist_group_button_add_window (XfceTasklistChild *group_child,
                                        XfceTasklistChild *window_child)
 {
@@ -4691,6 +4709,8 @@ xfce_tasklist_group_button_add_window (XfceTasklistChild *group_child,
                             G_CALLBACK (xfce_tasklist_group_button_child_visible_changed), group_child);
   g_signal_connect_swapped (G_OBJECT (window_child->button), "destroy",
                             G_CALLBACK (xfce_tasklist_group_button_child_destroyed), group_child);
+  g_signal_connect_swapped (G_OBJECT (window_child->window), "name-changed",
+                            G_CALLBACK (xfce_tasklist_group_button_sort_if_menu_open), group_child);
   g_signal_connect_swapped (G_OBJECT (window_child->window), "workspace-changed",
                             G_CALLBACK (xfce_tasklist_group_button_sort), group_child);
 
